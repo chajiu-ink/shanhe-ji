@@ -1,0 +1,5 @@
+.DS_Store
+node_modules/
+/山河纪.html
+.env
+.env.*
