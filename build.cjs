@@ -16,6 +16,7 @@ const scripts=['stories.js','atlas.js','chapters.js','profiles.js','events.js','
   .replace("const asset=key=>'assets/'+key+'.webp'",()=> 'const images='+JSON.stringify(images)+'\nconst asset=key=>images[key]')
 const html=read('index.html')
   .replace(/<link rel="preload".*?>/g,'')
+  .replaceAll('assets/icon.svg',()=>inline('assets/icon.svg','image/svg+xml'))
   .replace('<link rel="stylesheet" href="style.css">',()=>'<style>'+css+'</style>')
   .replace(/<script src="stories.js".*<\/script>/,()=>'<script>'+scripts+'</script>')
   .replace('</body>',()=> '<!-- Ma Shan Zheng font license\n'+read('assets/OFL.txt')+'\n-->\n</body>')

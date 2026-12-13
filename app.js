@@ -5,7 +5,9 @@ const paths={
  down:'m5 9 7 7 7-7', close:'M5 5l14 14M5 19 19 5',
  book:'M12 6C9 4 6 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15',
  mark:'M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1Z',
- stack:'M4 4v16M8 4v16m4-16v16m4-15 5 14',
+ shelf:'M3 20h18M4 20V5h4v15m3 0V8h3v12m2-13 3-1 3 13-3 1Z',
+ search:'M16 10.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0Zm-1.5 4L20 20',
+ person:'M15.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM5 20v-1a7 7 0 0 1 14 0v1',
  sound:'M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4',
  music:'M9 17V5l11-2v12M9 17c0 3-6 5-6 1.5S9 14 9 17Zm11-2c0 3-6 5-6 1.5S20 12 20 15Z',
  scroll:'M5 4h14a2 2 0 0 1 2 2v3h-4M5 4a2 2 0 0 0-2 2v11m14 1V6a2 2 0 0 1 2-2M1 16h12v2a2 2 0 0 0 4 0m-2 2H4a3 3 0 0 1-3-3v-1Zm6-8h6m-6 4h4',
@@ -18,7 +20,7 @@ const asset=key=>'assets/'+key+'.webp'
 const artwork=s=>asset(s.art||s.id)
 const cover=s=>s.id==='chibi'?asset('fire'):artwork(s)
 const story=id=>stories.find(s=>s.id===id)
-const face=id=>`<img class="face" loading="lazy" decoding="async" alt="" src="${asset('portraits/'+id)}">`
+const face=(id,loading='lazy')=>`<img class="face" loading="${loading}" decoding="async" alt="" src="${asset('portraits/'+id)}">`
 const paragraphs=str=>str.split('\n').map(t=>'<p>'+t+'</p>').join('')
 const ref=id=>`<a href="${sources[id][1].startsWith('https://')?sources[id][1]:'https://zh.wikisource.org/wiki/'+sources[id][1]}" target="_blank" rel="noopener">${sources[id][0]}${icon('link',14)}</a>`
 const closeButton='<button class="circle close" data-action="close" aria-label="关闭">'+icon('close')+'</button>'
@@ -67,7 +69,10 @@ function lastStory(group){
 }
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)')
 function home(){
- app.innerHTML=`<section id="hero"></section>
+ app.innerHTML=`<section id="hero">
+  <div class="sky"></div><div class="intro"></div>
+  <button class="cast" data-action="cast" aria-label="查看登场人物"><span class="cast-stack" aria-hidden="true"><span class="cast-portraits"><span class="face portrait-placeholder">${icon('person',19)}</span></span></span><span class="cast-label">登场人物</span>${icon('right',16)}</button>
+ </section>
   <section class="collection">
    <div class="stripHead"><h2 aria-live="polite">${icon('scroll',27)}<span></span></h2><span class="duration"></span>
     <span class="pages"></span><span class="stretch"></span><span class="card-help">单击预览 · 双击阅读</span>
@@ -124,7 +129,7 @@ function renderGroup(direction=0,crossing=false){
   }
  }
  renderCards(direction,crossing)
- hero()
+ hero(direction)
 }
 function renderCards(direction=0,crossing=false){
  const strip=$('#strip'), old=strip.querySelector('.chapter-page')
@@ -163,18 +168,59 @@ function renderCards(direction=0,crossing=false){
   cards.animate([{transform:slide(direction*100),opacity:.65},{transform:'none',opacity:1}],timing)
  }
 }
-function hero(){
- const s=current, previous=$('.sky img:last-child')
- $('#hero').innerHTML=`<div class="sky"><img src="${artwork(s)}" alt=""></div>
- <div class="intro">
+let pendingPortraits
+async function showCast(ids,direction){
+ const button=$('.cast'), stack=$('.cast-stack'), key=ids.join(' ')
+ if(button.dataset.portraits===key)return
+ button.dataset.portraits=key
+ stack.hidden=!ids.length
+ button.dataset.action=ids.length?'cast':'eras'
+ button.querySelector('.cast-label').textContent=ids.length?'登场人物':'历史长河'
+ button.setAttribute('aria-label',ids.length?'查看登场人物':'历史长河')
+ if(!ids.length){
+  pendingPortraits=null
+  return
+ }
+
+ // Decode the next portraits while the current group remains visible.
+ const incoming=document.createElement('span')
+ incoming.className='cast-portraits'
+ incoming.innerHTML=ids.map(id=>face(id,'eager')).join('')
+ pendingPortraits=incoming
+ await Promise.all([...incoming.children].map(async image=>{
+  try{await image.decode()}
+  catch{image.outerHTML=`<span class="face portrait-placeholder">${icon('person',19)}</span>`}
+ }))
+ if(pendingPortraits!==incoming||!stack.isConnected)return
+ pendingPortraits=null
+
+ const previous=stack.lastElementChild
+ if(!previous||reducedMotion.matches){
+  stack.replaceChildren(incoming)
+  return
+ }
+ // Finish an interrupted change before starting the next one.
+ previous.getAnimations().forEach(animation=>animation.cancel())
+ while(stack.firstElementChild!==previous)stack.firstElementChild.remove()
+ stack.append(incoming)
+ const offset=direction?'translateX('+direction*9+'px)':'translateY(4px)'
+ const timing={duration:280,easing:'cubic-bezier(.22,.72,.18,1)'}
+ previous.animate([{opacity:1},{opacity:1,offset:.35},{opacity:0}],{...timing,fill:'forwards'})
+ incoming.animate([{opacity:0,transform:offset},{opacity:1,transform:'none'}],timing)
+  .onfinish=()=>previous.remove()
+}
+function hero(direction=0){
+ const s=current, sky=$('.sky'), previous=sky.lastElementChild
+ sky.innerHTML=`<img src="${artwork(s)}" alt="">`
+ $('.intro').outerHTML=`<div class="intro">
   <div class="year"><i></i>${s.date}<span></span>${s.era}</div>
   <h1 class="${s.name.length>6?'long extended':s.name.length>4?'long':''}">${s.name}<em>${collection(s).seal}</em></h1>
   <div class="hook">${s.hook.join('<br>')}</div>
   <div class="actions"><button class="primary" data-action="start" data-id="${s.id}"><span>${label(s)}</span>${icon('arrow',23)}</button>${mark(s)}</div>
- </div>
- ${!s.cast.length?'<button class="cast" data-action="eras">'+icon("scroll",18)+'历史长河'+icon("right",16)+'</button>':`<button class="cast" data-action="cast" aria-label="查看登场人物"><span>${s.cast.slice(0,3).map(face).join('')}</span>登场人物${icon('right',16)}</button>`}`
+ </div>`
+ showCast(s.cast.slice(0,3),direction)
  if(previous&&!reducedMotion.matches){
-  const image=$('.sky img')
+  const image=sky.firstElementChild
   previous.getAnimations().forEach(animation=>animation.cancel())
   image.before(previous)
   image.animate([{opacity:0},{opacity:1}],{duration:580,easing:'ease-in-out'}).onfinish=()=>previous.remove()
@@ -205,7 +251,7 @@ function cards(list){
 function timeline(){
  app.innerHTML=`<section class="inner river">${heading('历史长河','中国 · '+eras.length+' 个时期　/　'+stories.length+' 篇故事')}
  <div class="browse">
- <label>${icon('book',19)}<input type="search" id="keyword" placeholder="搜索朝代、人物、典故或战役" aria-label="搜索历史故事"></label>
+ <label>${icon('search',19)}<input type="search" id="keyword" placeholder="搜索朝代、人物、典故或战役" aria-label="搜索历史故事"></label>
  <button class="random" data-action="random">随机一篇 ${icon('arrow',17)}</button>
  </div>
  <div class="filters">${['全部','典故','战役','转折','人物','其他'].map((v,i)=>`<button data-action="filter" aria-pressed="${i===0}" data-id="${v}">${v}</button>`).join('')}<button data-action="expand">展开全部</button></div>
@@ -305,7 +351,7 @@ function directory(){
  app.innerHTML=`<section class="inner directory">
   ${heading('人物志',collections.length+' 个时期　/　'+total+' 则小传与群像')}
   <div class="browse">
-   <label>${icon('book',19)}<input type="search" id="who" placeholder="搜姓名、别称、身份或故事" aria-label="搜索人物"></label>
+   <label>${icon('search',19)}<input type="search" id="who" placeholder="搜姓名、别称、身份或故事" aria-label="搜索人物"></label>
    <select id="when" aria-label="筛选时期"><option value="">全部时期</option>${collections.map(g=>`<option>${g.stamp}</option>`).join('')}</select>
   </div>
   <div id="portraits"></div></section>`
@@ -496,6 +542,6 @@ document.addEventListener('click',event=>{
  }
 })
 $('#audio').innerHTML=icon('music',21)
-$('#shelf').innerHTML=icon('book',20)+'<span>我的书架</span>'
+$('#shelf').innerHTML=icon('shelf',20)+'<span>我的书架</span>'
 history.scrollRestoration='manual'
 navigate(location.hash==='#river'?'eras':'home')
